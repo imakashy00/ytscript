@@ -6,6 +6,8 @@
         <title>{% block title %}{{ app_name }}{% endblock %}</title>
         <meta name="description" content="{% block description %}{{ app_name }}: the fastest way to get your work done.{% endblock %}" />
         <meta name="csrf-token" content="{{ csrf_token }}" />
+        {# htmx 4 swaps error responses by default. Ours have no body (only a toast), so keep the page as it is. #}
+        <meta name="htmx-config" content='{"noSwap": [204, 304, "4xx", "5xx"]}' />
         {% block meta %}{% endblock %}
         <link rel="icon" type="image/svg+xml" href="{{ url_for('static', path='/favicon.svg') }}" />
         <link rel="stylesheet" href="{{ url_for('static', path='/css/app.css') }}" />

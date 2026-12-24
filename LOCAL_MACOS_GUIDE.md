@@ -108,7 +108,7 @@ Use `localhost`, not `127.0.0.1`, or Google sign-in fails with `redirect_uri_mis
 
 ## 4. Things to try
 
-1. **Sign in** with Google. You land on the dashboard with a 15-day trial, and the log
+1. **Sign in** with Google. You land on the dashboard with 100 free credits, and the log
    shows `Email not configured; would send 'Welcome to ...'` if Resend has no key.
 2. **Look around:** `/account` for the subscription page, `/docs` for the API
    (both redirect to `/` when you are signed out).
@@ -117,15 +117,15 @@ Use `localhost`, not `127.0.0.1`, or Google sign-in fails with `redirect_uri_mis
 4. **Look in the database:** `psql starter` (native) or `make psql` (Docker).
 
    ```sql
-   SELECT email, status, trial_end FROM users JOIN subscriptions ON user_id = users.id;
+   SELECT email, status, used FROM users JOIN subscriptions ON user_id = users.id LEFT JOIN usage_counters USING (user_id);
    ```
 
-5. **Expire your trial**, then refresh `/account`:
+5. **Use up your free credits** (after getting one transcript), then try another:
 
    ```sql
-   UPDATE subscriptions SET trial_end = now() - interval '1 day' WHERE status = 'trial';
+   UPDATE usage_counters SET used = 100;
    -- undo
-   UPDATE subscriptions SET trial_end = now() + interval '15 days' WHERE status = 'trial';
+   UPDATE usage_counters SET used = 0;
    ```
 
 ### Test checkout (optional)

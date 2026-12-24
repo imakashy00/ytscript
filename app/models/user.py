@@ -30,8 +30,9 @@ UUID_PRIMARY_KEY: dict[str, Any] = {
     "server_default": text("gen_random_uuid()"),
 }
 
-# Free trial every new user gets on sign-up (no card needed).
-TRIAL_DAYS = 15
+# How long an active subscription outlives its billing period, so API customers
+# are not cut off while Paddle's renewal webhook is on its way.
+RENEWAL_LEEWAY = timedelta(hours=6)
 # Days of continued access while Paddle retries a failed renewal payment.
 BILLING_GRACE_DAYS = 7
 
@@ -71,7 +72,9 @@ class User(Base):
 
 class Subscription(Base):
     """One row per user (1:1). Created with status=trial at sign-up, then kept
-    in sync with Paddle through signed webhooks."""
+    in sync with Paddle through signed webhooks.
+
+    status=trial without a subscription_id means "on the Free plan"."""
 
     __tablename__ = "subscriptions"
     __table_args__ = (
@@ -102,9 +105,9 @@ class Subscription(Base):
     status: Mapped[str] = mapped_column(
         String(30), default=SubscriptionStatus.TRIAL.value, nullable=False
     )
-    trial_end: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        default=lambda: datetime.now(UTC) + timedelta(days=TRIAL_DAYS),
+    # Only set if a Paddle price is ever given a trial.
+    trial_end: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
     )
 
     # Billing period window (from Paddle)
@@ -144,17 +147,21 @@ class Subscription(Base):
 
     @property
     def has_access(self) -> bool:
-        """Whether the user may use paid features right now."""
+        """Whether a paid plan applies right now. Free users have no paid access."""
         now = datetime.now(UTC)
 
-        # Trial: valid until trial_end
+        # Paddle trial: valid until trial_end
         if self.status == SubscriptionStatus.TRIAL.value:
-            return bool(self.trial_end and now < _utc(self.trial_end))
+            return bool(
+                self.subscription_id and self.trial_end and now < _utc(self.trial_end)
+            )
 
         # Active: valid until the end of the billing period (if known)
         if self.status == SubscriptionStatus.ACTIVE.value:
+            if self.cancel_at and now >= _utc(self.cancel_at):
+                return False
             if self.current_period_end:
-                return now < _utc(self.current_period_end)
+                return now < _utc(self.current_period_end) + RENEWAL_LEEWAY
             return True
 
         # Canceled: access until cancel_at (end of the paid period)

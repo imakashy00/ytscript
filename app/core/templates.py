@@ -3,9 +3,9 @@ from datetime import UTC, datetime
 from fastapi import Request
 from fastapi.templating import Jinja2Templates
 
+from app.core.plans import FREE, PAID_PLANS
 from app.core.security import get_csrf_token
 from app.core.settings import settings
-from app.models.user import TRIAL_DAYS
 
 
 def strftime_filter(value, fmt="%B %d, %Y"):
@@ -29,9 +29,7 @@ temp.env.globals.update(
     app_name=settings.APP_NAME,
     support_email=settings.SUPPORT_EMAIL,
     base_url=settings.BASE_URL.rstrip("/"),
-    plan_name=settings.PLAN_NAME,
-    price_monthly=settings.PRICE_MONTHLY_LABEL,
-    price_yearly=settings.PRICE_YEARLY_LABEL,
-    trial_days=TRIAL_DAYS,
+    free_plan=FREE,
+    paid_plans=PAID_PLANS,
     current_year=datetime.now(UTC).year,
 )

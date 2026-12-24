@@ -8,10 +8,23 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import Response
 
-from app.core.errors import AppError, ToastType
+from app.core.errors import ApiError, AppError, ToastType
 from app.core.htmx import hx_toast_headers, is_html_request, is_htmx
 from app.core.settings import settings
 from app.core.templates import temp
+
+
+_API_CODES = {
+    401: "INVALID_API_KEY",
+    404: "NOT_FOUND",
+    405: "METHOD_NOT_ALLOWED",
+    422: "INVALID_REQUEST",
+    429: "RATE_LIMITED",
+}
+
+
+def _is_api(request: Request) -> bool:
+    return request.url.path.startswith("/v1/")
 
 
 def _error_response(
@@ -22,9 +35,14 @@ def _error_response(
     *,
     debug_detail=None,
 ):
+    if _is_api(request):
+        fallback = "INTERNAL_ERROR" if status_code >= 500 else "BAD_REQUEST"
+        error = ApiError(status_code, _API_CODES.get(status_code, fallback), message)
+        return JSONResponse(status_code=status_code, content=error.body())
+
     if is_htmx(request):
-        # Real status code, not 200 — htmx skips swapping on 4xx/5xx by
-        # default, which protects whatever's already in hx-target. Forcing
+        # Real status code, not 200 — htmx skips swapping on 4xx/5xx (see the
+        # htmx-config meta tag in base.html), which protects whatever's already in hx-target. Forcing
         # 200 here would make htmx treat this as success and swap the
         # empty body in, wiping the target's existing content.
         return Response(
@@ -48,6 +66,14 @@ def _error_response(
 
 def register_exception_handlers(app: FastAPI) -> None:
 
+    @app.exception_handler(ApiError)
+    async def api_error_handler(request: Request, exc: ApiError):
+        if _is_api(request):
+            return JSONResponse(
+                status_code=exc.status_code, content=exc.body(), headers=exc.headers
+            )
+        return _error_response(request, exc.status_code, exc.message, exc.toast_type)
+
     @app.exception_handler(AppError)
     async def app_error_handler(request: Request, exc: AppError):
         return _error_response(request, exc.status_code, exc.message, exc.toast_type)
@@ -56,6 +82,13 @@ def register_exception_handlers(app: FastAPI) -> None:
     async def validation_handler(request: Request, exc: RequestValidationError):
         log.warning(f"Validation error: {exc.errors()}")
         errors = exc.errors()
+        if _is_api(request):
+            first = errors[0] if errors else {}
+            field = ".".join(str(part) for part in first.get("loc", ())[1:])
+            message = first.get("msg", "Invalid request.").replace("Value error, ", "")
+            return _error_response(
+                request, 422, f"{field}: {message}" if field else message, "warning"
+            )
         is_uuid_error = any(
             "path" in err.get("loc", ()) and "uuid" in err.get("msg", "").lower()
             for err in errors

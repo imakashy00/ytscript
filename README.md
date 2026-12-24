@@ -1,13 +1,20 @@
-# Starter
+# ytscript
 
-A production-ready SaaS starter:
+An API that turns a YouTube URL and a language into a transcript. Stored transcripts come from Postgres; new ones are fetched through a proxy, returned, and saved. See [plan.md](plan.md) for the design and pricing.
+
+```bash
+curl http://localhost:8000/v1/transcripts \
+  -H "Authorization: Bearer yts_..." -H "Content-Type: application/json" \
+  -d '{"url": "https://www.youtube.com/watch?v=arj7oStGLkU", "language": "en"}'
+```
 
 - **Backend:** Python 3.13 · FastAPI · SQLAlchemy 2 (async) · Alembic · Postgres (Neon in production)
 - **Frontend:** server-rendered Jinja templates · [htmx 4](https://htmx.org) · hand-written CSS (`app/static/css/app.css`, Tailwind-style utilities, no build step)
 - **Auth:** Google sign-in (OAuth/OIDC) → short-lived JWT access token + rotating refresh token in httpOnly cookies, with revocation on logout
-- **Billing:** [Paddle](https://paddle.com) · one plan, monthly or yearly · 15-day free trial (no card) · checkout, plan switching, pause/resume, cancel/undo, customer portal, failed-payment grace period
+- **Billing:** [Paddle](https://paddle.com) · Starter, Pro and Scale, monthly or yearly · 100 free credits on sign-up (no card) · checkout, upgrades and downgrades, pause/resume, cancel/undo, customer portal, failed-payment grace period
 - **Email:** [Resend](https://resend.com) · welcome, payment-failed and cancellation emails · inbound support-mail webhook (forward + auto-reply)
-- **Optional:** usage-based limits (credits/quota ledger) in a single file, `app/services/usage.py`
+- **Transcripts:** [youtube-transcript-api](https://github.com/jdepoix/youtube-transcript-api), pinned, with a shared key that cuts proxy data per video from about 420 KB to 60 KB (`app/services/youtube.py`)
+- **Credits:** one per successful transcript, enforced atomically (`app/services/usage.py`)
 - **Ops:** Docker (dev + hardened production image) · GitHub Actions CI/CD · blue-green, zero-downtime deploys on a VPS behind Cloudflare
 
 ## Quick start
@@ -25,8 +32,10 @@ Full local guide: **[DOCKER_CHEATSHEET.md](DOCKER_CHEATSHEET.md)** · Database: 
 
 | Route | What |
 |---|---|
-| `GET /` | Signed out: landing page (hero, features, how it works, pricing, FAQ). Signed in: dashboard |
-| `POST /auth` → `GET /auth/callback` | Google sign-in (creates the user + 15-day trial on first sign-in, sends the welcome email) |
+| `GET /` | Signed out: landing page (hero, features, how it works, pricing, FAQ). Signed in: dashboard (credits, API keys, try it) |
+| `POST /v1/transcripts`, `GET /v1/usage` | The public API (API key only, JSON errors) |
+| `GET /api-docs` | Public API documentation |
+| `POST /auth` → `GET /auth/callback` | Google sign-in (creates the user with 100 free credits on first sign-in, sends the welcome email) |
 | `POST /logout` | Revokes tokens, clears cookies |
 | `GET /account` | Profile, subscription state, buy / switch / pause / resume / cancel |
 | `/billing/*` | JSON endpoints used by the account page (CSRF-protected) |
@@ -40,16 +49,20 @@ Full local guide: **[DOCKER_CHEATSHEET.md](DOCKER_CHEATSHEET.md)** · Database: 
 ```
 main.py                      App factory: middleware, routers, background cleanup
 app/
-  core/                      settings, db, security (CSRF + headers), logging, errors, htmx helpers
+  core/                      settings, plans (credits, limits, prices), db, security (CSRF + headers), logging, errors, htmx helpers
     middlewares/             auth (JWT cookies + refresh), rate limit, exception handlers
-  models/user.py             users, subscriptions, processed_webhooks, auth_tokens, rate_limit_buckets
-  routes/                    auth, dashboard, account, subscription (billing + Paddle webhook), resend_email, page
-  services/                  auth/jwt/cookies/blacklist, oauth, user, subscription, account, email_service, usage (optional)
+  models/                    transcript (transcripts, videos), api_key
+    user.py                  users, subscriptions, processed_webhooks, auth_tokens, rate_limit_buckets
+  routes/                    api_v1 (public API), auth, dashboard, account, subscription (billing + Paddle webhook), resend_email, page
+  services/                  auth/jwt/cookies/blacklist, oauth, user, subscription, account, email_service,
+                             youtube (fetching), transcripts (stored or fetched), usage (credits), api_keys
   templates/                 base, app_layout (sidebar), index (landing), dashboard, account, legal, errors
     emails/                  transactional email templates
   static/css/app.css         the design system (tokens → utilities → components)
   static/js/                 app.js (htmx CSRF, toasts, confirm dialog, sidebar), account-billing.js
-alembic/                     migrations (0001_initial = the whole schema)
+alembic/                     migrations (0001_initial = accounts and billing, 0002 = transcripts, API keys, credits)
+tests/                       unit (no services needed) and db (real Postgres); run with `make test`
+scripts/proxy_benchmark.py   success rate, speed and cost per 1,000 through your proxy
 deploy/                      production compose, blue-green deploy script, Nginx config + switch helper
 ```
 
@@ -58,13 +71,13 @@ deploy/                      production compose, blue-green deploy script, Nginx
 1. **Name and brand:** set `APP_NAME`, `SUPPORT_EMAIL`, `FROM_NAME`, `FROM_EMAIL` in `.env`; change colours at the top of `app/static/css/app.css`; replace `app/static/favicon.svg`.
 2. **Landing copy:** `app/templates/index.html`.
 3. **Legal pages:** fill every highlighted `[placeholder]` in `privacy_policy.html` and `terms_of_service.html` and have them reviewed.
-4. **Plan:** create one product with a monthly and a yearly price in Paddle; set `PADDLE_PRICE_ID_MONTHLY/YEARLY` and the display labels `PLAN_NAME`, `PRICE_MONTHLY_LABEL`, `PRICE_YEARLY_LABEL`. The trial length is `TRIAL_DAYS` in `app/models/user.py`.
-5. **Gate paid features:** `user.has_access` is true during the trial, while active, during the payment grace period and until a cancellation takes effect.
-6. **Your product:** add models in `app/models/`, routes in `app/routes/`, pages extending `app_layout.html`, then `make revision m="..."`.
+4. **Plans:** edit credits, limits and displayed prices in `app/core/plans.py`. In Paddle, create a product for each of Starter, Pro and Scale with a monthly and a yearly price, and set the six `PADDLE_PRICE_ID_*` values.
+5. **Proxy:** set `PROXY_URL` to a rotating residential proxy. Before launch, run `python -m scripts.proxy_benchmark urls.txt` with about 200 URLs and check that the cost stays under $0.40 per 1,000.
+6. **Before charging customers:** the YouTube endpoint used here is undocumented and YouTube's terms prohibit it. Get legal advice on fetching, storing and reselling captions.
 
 ## Paddle setup
 
-1. Create the product and its two prices (monthly, yearly).
+1. Create the three products, each with a monthly and a yearly price.
 2. **Developer tools → Authentication:** create an API key (`PADDLE_API_KEY`) and a client-side token (`PADDLE_CLIENT_TOKEN`).
 3. **Developer tools → Notifications:** destination `{BASE_URL}/webhook/paddle`; events `subscription.created`, `subscription.activated`, `subscription.trialing`, `subscription.updated`, `subscription.past_due`, `subscription.paused`, `subscription.resumed`, `subscription.canceled` and `transaction.payment_failed`. Copy the secret key to `PADDLE_WEBHOOK_SECRET`.
 4. **Checkout settings:** set the default payment link to your domain and get the domain approved before going live.

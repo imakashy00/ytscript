@@ -15,29 +15,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.settings import settings
 from app.models.user import Subscription, User
 from app.schemas.user import SubscriptionStatus
+from app.services.usage import apply_plan_change
 
 
 def secret_value(value: str | SecretStr) -> str:
     return value.get_secret_value() if isinstance(value, SecretStr) else value
-
-
-def plan_price_ids() -> dict[str, str]:
-    """Billing cycles of the single paid plan, keyed by cycle."""
-    return {
-        "monthly": settings.PADDLE_PRICE_ID_MONTHLY,
-        "yearly": settings.PADDLE_PRICE_ID_YEARLY,
-    }
-
-
-def plan_from_price_id(price_id: str | None) -> str:
-    return next(
-        (
-            plan
-            for plan, configured in plan_price_ids().items()
-            if price_id and configured == price_id
-        ),
-        "unknown",
-    )
 
 
 async def paddle_request(method: str, path: str, payload: dict | None = None) -> dict:
@@ -429,7 +411,10 @@ async def handle_subscription_sync(
             if not _same_subscription(ctx, data):
                 # A different (repurchased) subscription starts a fresh history.
                 ctx.subscription.provider_updated_at = None
+            old_price_id = ctx.subscription.price_id
+            old_period_start = ctx.subscription.current_period_start
             subscription = update_subscription(ctx.subscription, ctx, data)
+            await apply_plan_change(db, subscription, old_price_id, old_period_start)
         mark_applied(subscription, version)
 
         await save(db, subscription)

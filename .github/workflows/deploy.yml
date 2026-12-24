@@ -49,9 +49,24 @@ jobs:
   # 1. Run the test suites
   # ---------------------------------------------------------------------------
   test:
-    name: Tests
+    name: Tests (${{ matrix.suite }})
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    # The suites are independent, so they run side by side.
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [unit, db]
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: ytscript_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 3s --health-timeout 3s --health-retries 20
     steps:
       # Download the repository code onto the runner.
       - name: Check out code
@@ -70,11 +85,12 @@ jobs:
       - name: Install dependencies
         run: uv sync --frozen
 
-      # Tests use SQLite, so no database or secrets are needed. Skips cleanly
-      # when the project has no tests/ directory.
+      # No secrets needed: tests/conftest.py replaces every setting, and YouTube
+      # and Paddle are faked.
       - name: Run Python tests
-        run: |
-          if [ -d tests ]; then uv run pytest -q; else echo "No tests/ directory; skipping"; fi
+        env:
+          TEST_DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/ytscript_test
+        run: uv run pytest -q tests/${{ matrix.suite }}
 
   # ---------------------------------------------------------------------------
   # 2. Build the Docker image, smoke-test it, push it to GitHub Container Registry

@@ -32,16 +32,16 @@
         <div class="flex items-center justify-between gap-4 mb-6">
             <h2 id="subscription-heading" class="text-lg font-semibold">Subscription</h2>
             {% set badge = {'active': 'badge-green', 'trial': 'badge-brand', 'past_due': 'badge-amber', 'paused': 'badge-amber', 'canceled': 'badge-red'} %}
-            <span class="badge {{ badge.get(subscription_status, '') }}">{{ subscription_status|replace('_', ' ')|capitalize }}</span>
+            <span class="badge {{ badge.get(subscription_status, '') }}">{{ 'Free' if is_free else subscription_status|replace('_', ' ')|capitalize }}</span>
         </div>
         <dl class="dl">
             <div>
                 <dt>Plan</dt>
                 <dd>
-                    {% if current_plan == 'unknown' %}Plan not recognized{% elif current_plan == 'none' %}No subscription{% elif current_plan == 'trial' %}Free trial{% else %}{{ current_plan }}{% endif %}
+                    {{ current_plan or 'Plan not recognized' }}
                 </dd>
             </div>
-            {% if billing_cycle in ['monthly', 'yearly'] %}
+            {% if billing_cycle %}
             <div>
                 <dt>Billing</dt>
                 <dd>{{ billing_cycle|capitalize }}</dd>
@@ -55,11 +55,6 @@
             <div>
                 <dt>Current period ends</dt>
                 <dd>{{ period_end }}</dd>
-            </div>
-            {% endif %} {% if trial_end %}
-            <div>
-                <dt>Trial ends</dt>
-                <dd>{{ trial_end }}{% if not trial_active %} (ended){% elif trial_days_left == 0 %} (today){% endif %}</dd>
             </div>
             {% endif %} {% if cancel_at %}
             <div>
@@ -82,20 +77,16 @@
         {% if subscription_status == 'past_due' %}
         <p class="alert alert-amber mt-6" role="alert">
             Your latest payment didn't go through, and Paddle is retrying it.
-            {% if in_grace %}You keep full access until {{ grace_end }}.{% else %}Access is paused until the payment succeeds.{% endif %}
+            {% if in_grace %}You keep your plan until {{ grace_end }}.{% else %}Your plan is paused until the payment succeeds.{% endif %}
             Please update your payment method in the billing portal.
         </p>
         {% endif %} {% if subscription_status == 'paused' %}
-        <p class="alert mt-6">Your subscription is paused. Resume it to restore access. Resuming restarts billing.</p>
+        <p class="alert mt-6">Your subscription is paused, so only unused Free credits are available. Resume it to get your plan back. Resuming restarts billing.</p>
         {% endif %} {% if cancel_at %}
         <p class="alert mt-6">Your subscription is set to end on {{ cancel_at }}. You can undo this before then.</p>
         {% endif %}
 
         <div class="mt-6 flex flex-wrap gap-3">
-            {% if can_pause and billing_cycle in ['monthly', 'yearly'] %}
-            {% set other = 'yearly' if billing_cycle == 'monthly' else 'monthly' %}
-            <button type="button" class="btn btn-primary" data-change-plan="{{ other }}">Switch to {{ other }}</button>
-            {% endif %}
             {% if can_pause %}<button type="button" class="btn" data-billing-action="pause">Pause subscription</button>{% endif %}
             {% if can_resume %}<button type="button" class="btn btn-primary" data-billing-action="resume">Resume subscription</button>{% endif %}
             {% if can_undo_cancel %}<button type="button" class="btn btn-primary" data-billing-action="cancel/undo">Undo cancellation</button>{% endif %}
@@ -108,27 +99,36 @@
         <p class="mt-6 text-sm text-gray-500">Changes made in checkout can take a few seconds to appear. <a class="underline" href="/account">Refresh</a></p>
     </section>
 
-    {# ---------------- Plans (buy) ---------------- #}
-    {% if can_buy %}
+    {# ---------------- Plans (buy or change) ---------------- #}
+    {% if can_buy or can_pause %}
     <section class="card card-body" aria-labelledby="plans-heading">
-        <h2 id="plans-heading" class="text-lg font-semibold">Subscribe to {{ plan_name }}</h2>
-        {% if current_plan == 'trial' and trial_active %}
-        <p class="mt-2 text-sm text-gray-600">You're on the free trial until {{ trial_end }}. You won't be charged automatically. Subscribing now starts your paid plan today.</p>
-        {% elif current_plan == 'trial' %}
-        <p class="mt-2 text-sm text-gray-600">Your free trial has ended. Subscribe to keep using {{ app_name }}.</p>
-        {% endif %}
-        <div class="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {% for plan, price, period, note in [('monthly', price_monthly, '/month', 'Billed monthly'), ('yearly', price_yearly, '/year', 'Billed yearly · best value')] %}
-            <div class="card p-6 price-card" data-featured="{{ (plan == 'yearly')|lower }}">
-                <p class="font-semibold">{{ plan|capitalize }}</p>
-                <p class="mt-2"><span class="text-3xl font-bold">{{ price }}</span><span class="text-gray-500">{{ period }}</span></p>
-                <p class="text-sm text-gray-500">{{ note }}</p>
-                <button type="button" class="btn {{ 'btn-primary' if plan == 'yearly' else '' }} btn-block mt-4" data-buy-plan="{{ plan }}" {% if not checkout_configured %}disabled{% endif %}>Buy {{ plan }}</button>
+        <h2 id="plans-heading" class="text-lg font-semibold">{{ 'Choose a plan' if can_buy else 'Change plan' }}</h2>
+        <p class="mt-2 text-sm text-gray-600">{% if can_buy %}Credits are added as soon as your payment is confirmed.{% else %}Upgrades start now and you pay the difference for the rest of the period. To go from yearly to monthly, cancel and subscribe again when your plan ends.{% endif %}</p>
+        <div class="plan-grid mt-6">
+            {% for option in plan_options %}
+            {% set plan = option.plan %}
+            <div class="card p-6 price-card flex flex-col" data-featured="{{ (plan.key == 'pro')|lower }}">
+                <p class="font-semibold">{{ plan.name }}</p>
+                <p class="mt-2"><span class="text-3xl font-bold">${{ plan.monthly_price }}</span><span class="text-gray-500">/month</span></p>
+                <p class="text-sm text-gray-500">or ${{ plan.yearly_price }}/year</p>
+                <p class="mt-4 flex-1 text-sm">{{ '{:,}'.format(plan.credits) }} credits a month<br />{{ plan.per_minute }} requests a minute</p>
+                <div class="mt-4 space-y-2">
+                    {% for choice in option.choices %}
+                    {% set label = plan.name ~ ' ' ~ choice.interval %}
+                    {% if choice.action == 'current' %}
+                    <button type="button" class="btn btn-block" disabled>Current plan · {{ choice.interval }}</button>
+                    {% elif choice.action == 'buy' %}
+                    <button type="button" class="btn {{ 'btn-primary' if plan.key == 'pro' else '' }} btn-block" data-buy-plan="{{ choice.id }}" {% if not checkout_configured %}disabled{% endif %}>Buy {{ choice.interval }}</button>
+                    {% else %}
+                    <button type="button" class="btn btn-block" data-change-plan="{{ choice.id }}" data-plan-label="{{ label }}">{{ choice.action|capitalize }} · {{ choice.interval }}</button>
+                    {% endif %}
+                    {% endfor %}
+                </div>
             </div>
             {% endfor %}
         </div>
-        <p class="mt-4 text-xs text-gray-500">Final price, taxes and terms are shown in the secure Paddle checkout before you pay.</p>
-        {% if not checkout_configured %}
+        <p class="mt-4 text-xs text-gray-500">{% if can_buy %}Final price, taxes and terms are shown in the secure Paddle checkout before you pay.{% else %}You see the exact amount before confirming.{% endif %}</p>
+        {% if can_buy and not checkout_configured %}
         <p class="mt-2 text-sm text-red" role="status">Checkout is not configured yet. Please contact support.</p>
         {% endif %}
     </section>

@@ -1,16 +1,48 @@
 {% extends 'app_layout.html' %}
 {% block title %}Dashboard · {{ app_name }}{% endblock %}
 {% block content %}
-<section class="welcome">
-    <div>
-        <h1 class="text-4xl md:text-6xl font-bold tracking-tight">Welcome to {{ app_name }}</h1>
-        {% if current_plan == 'trial' and trial_active %}
-        <p class="mt-4 text-gray-500">Your free trial ends on {{ trial_end }}. <a class="text-brand underline" href="/account#plans-heading">Subscribe</a></p>
-        {% elif current_plan == 'trial' %}
-        <p class="mt-4 text-gray-500">Your free trial has ended. <a class="text-brand underline" href="/account#plans-heading">Choose a plan</a> to continue.</p>
-        {% elif subscription_status == 'past_due' %}
-        <p class="mt-4 text-amber">Your last payment failed. <a class="underline" href="/account">Update your payment method</a></p>
-        {% endif %}
-    </div>
-</section>
+<div class="space-y-6">
+    <header>
+        <h1 class="text-3xl font-bold tracking-tight">Dashboard</h1>
+        <p class="mt-2 text-gray-500">Your credits, API keys and a quick test. See the <a class="underline" href="/api-docs">API docs</a> to get started.</p>
+    </header>
+
+    {% if subscription_status == 'past_due' %}
+    <p class="alert alert-amber" role="alert">Your last payment failed. <a class="underline" href="/account">Update your payment method</a></p>
+    {% endif %}
+
+    <section class="card card-body" aria-labelledby="usage-heading">
+        <div class="flex items-center justify-between gap-4">
+            <h2 id="usage-heading" class="text-lg font-semibold">Credits</h2>
+            <span class="badge badge-brand">{{ usage.plan.name }}</span>
+        </div>
+        <p class="mt-4"><span class="text-3xl font-bold">{{ '{:,}'.format(usage.remaining) }}</span> <span class="text-gray-500">of {{ '{:,}'.format(usage.limit) }} left</span></p>
+        <progress class="meter mt-4" max="{{ usage.limit }}" value="{{ usage.used }}" aria-label="Credits used">{{ usage.used }}</progress>
+        <p class="mt-4 text-sm text-gray-500">
+            {% if usage.resets_at %}Resets on {{ usage.resets_at|strftime('%b %d, %Y') }}.{% else %}Free credits are given once. <a class="text-brand underline" href="/account#plans-heading">Choose a plan</a> for monthly credits.{% endif %}
+            One credit is one transcript. Failed requests are free.
+        </p>
+    </section>
+
+    <section id="api-keys" class="card card-body" aria-labelledby="keys-heading">
+        {% include 'partials/api_keys.html' %}
+    </section>
+
+    <section class="card card-body" aria-labelledby="try-heading">
+        <h2 id="try-heading" class="text-lg font-semibold">Try it</h2>
+        <p class="mt-2 text-sm text-gray-500">Uses one credit, like an API request.</p>
+        <form class="form-row mt-4" hx-post="/try" hx-target="#try-result" hx-disable="find button">
+            <label class="flex-1">
+                <span class="label">YouTube URL</span>
+                <input class="input" type="url" name="url" required maxlength="2048" placeholder="https://www.youtube.com/watch?v=..." />
+            </label>
+            <label>
+                <span class="label">Language</span>
+                <input class="input input-short" name="language" value="en" required maxlength="64" />
+            </label>
+            <button type="submit" class="btn btn-primary">Get transcript</button>
+        </form>
+        <div id="try-result" aria-live="polite"></div>
+    </section>
+</div>
 {% endblock %}

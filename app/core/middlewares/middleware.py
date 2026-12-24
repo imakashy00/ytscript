@@ -17,6 +17,7 @@ PUBLIC_PATHS = {
     "/webhook/resend",
     "/privacy-policy",
     "/terms-of-service",
+    "/api-docs",
     "/robots.txt",
     "/llms.txt",
     "/sitemap.xml",
@@ -85,6 +86,10 @@ def register_middlewares(app):
             return await call_next(request)
 
         request.state.user = None
+
+        # The public API uses API keys, never login cookies.
+        if request.url.path.startswith("/v1/"):
+            return await call_next(request)
 
         access_token = request.cookies.get("access_token")
         refresh_token = request.cookies.get("refresh_token")

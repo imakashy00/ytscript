@@ -15,11 +15,10 @@ from app.core.db import Base
 from app.core.settings import settings
 
 # Import every model module so its tables register on Base.metadata.
+import app.models.api_key  # noqa: F401, E402
+import app.models.transcript  # noqa: F401, E402
 import app.models.user  # noqa: F401, E402
-
-# Usage-based billing (optional). Uncomment when you enable it; see
-# app/services/usage.py for the full steps.
-# import app.services.usage  # noqa: F401, E402
+import app.services.usage  # noqa: F401, E402
 
 config = context.config
 

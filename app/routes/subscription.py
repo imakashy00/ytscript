@@ -20,6 +20,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db
+from app.core.plans import change_kind, plan_from_price_id, plan_price_ids
 from app.core.security import csrf_protect
 from app.core.settings import settings
 from app.models.user import BILLING_GRACE_DAYS, ProcessedWebhook, Subscription, User
@@ -35,11 +36,10 @@ from app.services.subscription import (
     handle_paddle_webhook,
     mark_applied,
     paddle_request,
-    plan_from_price_id,
-    plan_price_ids,
     secret_value,
     set_status,
 )
+from app.services.usage import apply_plan_change
 
 user_router = APIRouter()
 
@@ -62,7 +62,14 @@ Database = Annotated[AsyncSession, Depends(get_db)]
 
 class ChangePlanRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    plan: Literal["monthly", "yearly"]
+    plan: Literal[
+        "starter_monthly",
+        "starter_yearly",
+        "pro_monthly",
+        "pro_yearly",
+        "scale_monthly",
+        "scale_yearly",
+    ]
 
 
 class ResumeRequest(BaseModel):
@@ -74,9 +81,10 @@ class ResumeRequest(BaseModel):
 
 class ChangePlanPreviewResponse(BaseModel):
     plan: str
-    action: Literal["charge", "credit"]
-    amount_display: str
-    currency_code: str
+    kind: Literal["upgrade", "downgrade"]
+    # "none": nothing is charged or credited now (every downgrade).
+    action: Literal["charge", "credit", "none"]
+    amount_display: str = ""
 
 
 class Webhook(BaseModel):
@@ -217,10 +225,6 @@ async def _get_subscription_or_404(user: User, db: AsyncSession) -> Subscription
     return subscription
 
 
-def _plan_from_price_id(price_id: str | None) -> str:
-    return plan_from_price_id(price_id)
-
-
 def _price_for_plan(plan: str) -> str:
     price = plan_price_ids()[plan]
     if not price or price.endswith("_default"):
@@ -260,6 +264,8 @@ async def _save_provider_state(
         datetime.now(UTC),
     )
     mark_applied(subscription, parsed.updated_at)
+    old_price_id = subscription.price_id
+    old_period_start = subscription.current_period_start
     subscription.price_id = parsed.price_id or subscription.price_id
     subscription.plan_interval = parsed.plan_interval or subscription.plan_interval
     subscription.current_period_start = (
@@ -273,6 +279,7 @@ async def _save_provider_state(
     subscription.canceled_at = parsed.canceled_at or subscription.canceled_at
     subscription.updated_at = datetime.now(UTC)
     try:
+        await apply_plan_change(db, subscription, old_price_id, old_period_start)
         await db.commit()
     except SQLAlchemyError as exc:
         await db.rollback()
@@ -453,21 +460,32 @@ async def handle_undo_cancellation(user: BillingUser, db: Database):
     return {"message": "Cancellation removed. Your subscription will continue."}
 
 
-def _validate_plan_change(subscription: Subscription, new_plan: str) -> str:
+def _validate_plan_change(subscription: Subscription, new_plan: str) -> tuple[str, str]:
+    """(price ID, "upgrade" or "downgrade"), or an error the customer can act on."""
     if subscription.status != "active" or subscription.cancel_at:
         raise HTTPException(
             409,
             "Only an active subscription without a pending cancellation can change plans.",
         )
-    if plan_from_price_id(subscription.price_id) == new_plan:
+    current_plan = plan_from_price_id(subscription.price_id)
+    if current_plan == new_plan:
         raise HTTPException(409, "Subscription is already on this plan.")
-    return _price_for_plan(new_plan)
+    kind = change_kind(current_plan, new_plan)
+    if kind is None:
+        raise HTTPException(
+            409,
+            "To make this change, cancel your subscription and buy the new plan when it ends.",
+        )
+    return _price_for_plan(new_plan), kind
 
 
-def _change_body(price: str) -> dict:
+def _change_body(price: str, kind: str) -> dict:
     return {
         "items": [{"price_id": price, "quantity": 1}],
-        "proration_billing_mode": "prorated_immediately",
+        # Downgrades: no refund now, the lower price starts at the next renewal.
+        "proration_billing_mode": "prorated_immediately"
+        if kind == "upgrade"
+        else "do_not_bill",
     }
 
 
@@ -482,19 +500,21 @@ async def handle_billing_change_plan_preview(
     payload: ChangePlanRequest, user: BillingUser, db: Database
 ) -> ChangePlanPreviewResponse:
     subscription = await _get_subscription_or_404(user, db)
-    price = _validate_plan_change(subscription, payload.plan)
+    price, kind = _validate_plan_change(subscription, payload.plan)
+    if kind == "downgrade":
+        return ChangePlanPreviewResponse(plan=payload.plan, kind=kind, action="none")
     data = await paddle_request(
         "PATCH",
         f"/subscriptions/{subscription.subscription_id}/preview",
-        _change_body(price),
+        _change_body(price, kind),
     )
     try:
         result = data["update_summary"]["result"]
         return ChangePlanPreviewResponse(
             plan=payload.plan,
+            kind=kind,
             action=result["action"],
             amount_display=_format_money(result["amount"], result["currency_code"]),
-            currency_code=result["currency_code"],
         )
     except (KeyError, TypeError, ValueError) as exc:
         raise HTTPException(
@@ -507,9 +527,11 @@ async def handle_billing_change_plan(
     payload: ChangePlanRequest, user: BillingUser, db: Database
 ):
     subscription = await _get_subscription_or_404(user, db)
-    price = _validate_plan_change(subscription, payload.plan)
+    price, kind = _validate_plan_change(subscription, payload.plan)
     data = await paddle_request(
-        "PATCH", f"/subscriptions/{subscription.subscription_id}", _change_body(price)
+        "PATCH",
+        f"/subscriptions/{subscription.subscription_id}",
+        _change_body(price, kind),
     )
     await _save_provider_state(db, subscription, data, expected_status="active")
     return {"message": "Subscription plan updated."}

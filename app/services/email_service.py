@@ -17,6 +17,7 @@ import resend
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from loguru import logger as log
 
+from app.core.plans import FREE
 from app.core.settings import settings
 
 _env = Environment(
@@ -108,7 +109,7 @@ async def send_welcome_email(email: str, name: str) -> None:
     await send_email(
         email,
         f"Welcome to {settings.APP_NAME}",
-        render("welcome.html", name=name, trial_days=_trial_days()),
+        render("welcome.html", name=name, free_credits=FREE.credits),
         idempotency_key=f"welcome/{email}",
     )
 
@@ -150,9 +151,3 @@ async def send_support_autoreply(email: str, subject: str) -> None:
         render("support_autoreply.html", subject=subject),
         headers={"Auto-Submitted": "auto-replied"},
     )
-
-
-def _trial_days() -> int:
-    from app.models.user import TRIAL_DAYS
-
-    return TRIAL_DAYS

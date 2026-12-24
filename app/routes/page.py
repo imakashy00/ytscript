@@ -24,6 +24,7 @@ def robots_txt():
             "Disallow: /account",
             "Disallow: /billing/",
             "Disallow: /webhook/",
+            "Disallow: /v1/",
             "",
             f"Sitemap: {base}/sitemap.xml",
             "",
@@ -37,13 +38,18 @@ def sitemap_xml():
     base = settings.BASE_URL.rstrip("/")
     urls = "".join(
         f"<url><loc>{base}{path}</loc></url>"
-        for path in ("/", "/privacy-policy", "/terms-of-service")
+        for path in ("/", "/api-docs", "/privacy-policy", "/terms-of-service")
     )
     body = (
         '<?xml version="1.0" encoding="UTF-8"?>'
         f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>'
     )
     return Response(body, media_type="application/xml")
+
+
+@page_router.get("/api-docs", response_class=HTMLResponse)
+async def api_docs(request: Request):
+    return temp.TemplateResponse(request, "api_docs.html")
 
 
 @page_router.get("/terms", include_in_schema=False)

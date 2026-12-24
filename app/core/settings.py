@@ -14,7 +14,7 @@ class Settings(BaseSettings):
 
     # ---- App ---------------------------------------------------------------
     ENV: Literal["development", "production"] = "development"
-    APP_NAME: str = "Starter"
+    APP_NAME: str = "ytscript"
     # Public URL, no trailing slash. Production must use https://.
     BASE_URL: str = "http://localhost:8000"
     # Public contact address shown on the site, legal pages and emails, and
@@ -50,18 +50,28 @@ class Settings(BaseSettings):
     GOOGLE_CLIENT_ID: str = "google_client_id_default"
     GOOGLE_CLIENT_SECRET: SecretStr = SecretStr("google_client_secret_default")
 
-    # ---- Paddle (one plan, billed monthly or yearly) -----------------------
+    # ---- Transcripts -------------------------------------------------------
+    # Rotating residential proxy, e.g. http://user:pass@host:port. YouTube blocks
+    # most server IPs, so production needs it. Empty = connect directly.
+    PROXY_URL: SecretStr = SecretStr("")
+    # Fetches running at the same time (one thread each).
+    TRANSCRIPT_CONCURRENCY: int = 10
+    # Stored transcripts older than this are fetched again.
+    TRANSCRIPT_MAX_AGE_DAYS: int = 90
+
+    # ---- Paddle (three plans, billed monthly or yearly) --------------------
     PADDLE_ENVIRONMENT: Literal["sandbox", "production"] = "sandbox"
     PADDLE_BASE_URL: str = "https://sandbox-api.paddle.com"
     PADDLE_API_KEY: SecretStr = SecretStr("paddle_api_key_default")
     PADDLE_WEBHOOK_SECRET: SecretStr = SecretStr("paddle_webhook_secret_default")
     PADDLE_CLIENT_TOKEN: SecretStr = SecretStr("paddle_client_token_default")
-    PADDLE_PRICE_ID_MONTHLY: str = "pri_monthly_default"
-    PADDLE_PRICE_ID_YEARLY: str = "pri_yearly_default"
-    # Display only. Paddle checkout always shows the real, localised price.
-    PLAN_NAME: str = "Premium"
-    PRICE_MONTHLY_LABEL: str = "$19"
-    PRICE_YEARLY_LABEL: str = "$199"
+    # Credits, limits and display prices of each plan live in app/core/plans.py.
+    PADDLE_PRICE_ID_STARTER_MONTHLY: str = "pri_starter_monthly_default"
+    PADDLE_PRICE_ID_STARTER_YEARLY: str = "pri_starter_yearly_default"
+    PADDLE_PRICE_ID_PRO_MONTHLY: str = "pri_pro_monthly_default"
+    PADDLE_PRICE_ID_PRO_YEARLY: str = "pri_pro_yearly_default"
+    PADDLE_PRICE_ID_SCALE_MONTHLY: str = "pri_scale_monthly_default"
+    PADDLE_PRICE_ID_SCALE_YEARLY: str = "pri_scale_yearly_default"
 
     # ---- Email (Resend) ----------------------------------------------------
     RESEND_API_KEY: SecretStr = SecretStr("resend_api_key_default")
@@ -69,7 +79,7 @@ class Settings(BaseSettings):
     # webhooks are rejected until it is set.
     RESEND_WEBHOOK_SECRET: SecretStr = SecretStr("")
     FROM_EMAIL: str = "hello@example.com"
-    FROM_NAME: str = "Starter"
+    FROM_NAME: str = "ytscript"
 
     # ---- Rate limiting -----------------------------------------------------
     RATE_LIMIT_ENABLED: bool = True
@@ -109,6 +119,7 @@ class Settings(BaseSettings):
             "GOOGLE_CLIENT_ID": placeholder(self.GOOGLE_CLIENT_ID),
             "GOOGLE_CLIENT_SECRET": placeholder(self.GOOGLE_CLIENT_SECRET),
             "PADDLE_WEBHOOK_SECRET": placeholder(self.PADDLE_WEBHOOK_SECRET),
+            "PROXY_URL": placeholder(self.PROXY_URL),
             "BASE_URL (must be https://)": not self.SECURE_COOKIES,
         }
         missing = [name for name, invalid in insecure.items() if invalid]

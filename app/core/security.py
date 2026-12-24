@@ -21,7 +21,7 @@ from app.core.settings import settings
 CSRF_SESSION_KEY = "csrf_token"
 
 # Pages with per-user content: never cached by browsers or proxies.
-PRIVATE_PATHS = ("/", "/account", "/billing")
+PRIVATE_PATHS = ("/", "/account", "/billing", "/api-keys", "/try", "/v1")
 
 _CSP = "; ".join(
     [
@@ -102,7 +102,8 @@ class SecurityHeadersMiddleware:
             return await self.app(scope, receive, send)
 
         path: str = scope["path"]
-        if "session" in scope:
+        # API clients have no use for a session cookie.
+        if "session" in scope and not path.startswith("/v1/"):
             get_csrf_token(Request(scope))
         private = path in PRIVATE_PATHS or path.startswith(PRIVATE_PATHS[1:])
         is_static = path.startswith("/static/")

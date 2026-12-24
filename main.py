@@ -14,6 +14,7 @@ from app.core.middlewares.rate_limit import cleanup_expired_buckets, rate_limit
 from app.core.security import SecurityHeadersMiddleware
 from app.core.settings import settings
 from app.routes.account import account_router
+from app.routes.api_v1 import api_router
 from app.routes.auth import auth_router
 from app.routes.dashboard import dash_router
 from app.routes.page import page_router
@@ -96,6 +97,7 @@ app.add_middleware(
     same_site="lax",
 )
 
+app.include_router(api_router)
 app.include_router(auth_router)
 app.include_router(page_router)
 app.include_router(dash_router)

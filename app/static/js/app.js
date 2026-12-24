@@ -69,6 +69,18 @@
     }
   });
 
+  // --- Copy buttons: <button data-copy="#id-of-the-text"> --------------------
+  document.addEventListener("click", async (event) => {
+    const button = event.target.closest?.("[data-copy]");
+    if (!button) return;
+    try {
+      await navigator.clipboard.writeText(document.querySelector(button.dataset.copy).textContent.trim());
+      showToast("Copied");
+    } catch (_) {
+      showToast("Could not copy. Select the text and copy it yourself.", "error");
+    }
+  });
+
   // --- Mobile sidebar -------------------------------------------------------
   const sidebar = document.getElementById("sidebar");
   const backdrop = document.getElementById("sidebar-backdrop");

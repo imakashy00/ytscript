@@ -1,0 +1,13 @@
+{% if error %}
+<div class="alert alert-red mt-4" role="alert">
+    <p>{{ error.message }}</p>
+    {% if error.extra.available_languages %}
+    <p class="mt-1">Available: {% for track in error.extra.available_languages %}<code>{{ track.language }}</code>{% if track.is_generated %} (automatic){% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</p>
+    {% endif %}
+</div>
+{% else %}
+<p class="mt-4 text-sm text-gray-500">
+    Language <code>{{ result.language }}</code> · {{ 'automatic captions' if result.is_generated else 'captions written by people' }} · {{ 'stored copy' if result.cached else 'fetched now' }} · {{ '{:,}'.format(result.credits_remaining) }} credits left
+</p>
+<div class="output mt-4" tabindex="0" role="region" aria-label="Transcript">{{ result.text }}</div>
+{% endif %}

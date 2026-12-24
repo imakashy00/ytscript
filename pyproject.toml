@@ -1,7 +1,7 @@
 [project]
-name = "starter"
+name = "ytscript"
 version = "0.1.0"
-description = "Production-ready SaaS starter: FastAPI + HTMX + Postgres, Google sign-in, Paddle subscriptions, Resend email."
+description = "YouTube transcript API: FastAPI + HTMX + Postgres, Google sign-in, Paddle subscriptions, Resend email."
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
@@ -21,10 +21,15 @@ dependencies = [
     "resend>=2.35.0",
     "sqlalchemy>=2.0.44",
     "uvicorn[standard]>=0.38.0",
+    "youtube-transcript-api==1.2.6",
 ]
 
 [tool.pytest.ini_options]
-asyncio_default_fixture_loop_scope = "function"
+asyncio_mode = "auto"
+# One event loop for the whole run, so the app's database pool can be shared.
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+testpaths = ["tests"]
 # Lets plain `pytest` import the `app` package from the repo root (used by CI).
 pythonpath = [".", "tests"]
 

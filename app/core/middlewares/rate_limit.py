@@ -26,7 +26,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, cast
 
 from fastapi import Depends, HTTPException, Request
-from sqlalchemy import CursorResult, delete
+from sqlalchemy import CursorResult, delete, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -41,6 +41,45 @@ def _bucket_start(now: datetime, window_seconds: int) -> datetime:
     return datetime.fromtimestamp(bucket, tz=UTC)
 
 
+async def hit_bucket(db: AsyncSession, key: str, window_seconds: int = 60) -> int:
+    """Count one request and return the total in this window. Does not commit.
+
+    Atomic: Postgres serializes concurrent ON CONFLICT DO UPDATE on the same row.
+    Buckets are cleaned up after an hour, so windows must not be longer than that.
+    """
+    stmt = (
+        pg_insert(RateLimitBucket)
+        .values(
+            bucket_key=key,
+            window_start=_bucket_start(datetime.now(UTC), window_seconds),
+            request_count=1,
+        )
+        .on_conflict_do_update(
+            index_elements=[RateLimitBucket.bucket_key, RateLimitBucket.window_start],
+            set_={"request_count": RateLimitBucket.request_count + 1},
+        )
+        .returning(RateLimitBucket.request_count)
+    )
+    return (await db.execute(stmt)).scalar_one()
+
+
+async def bucket_count(db: AsyncSession, key: str, window_seconds: int = 60) -> int:
+    """Requests counted so far in this window."""
+    start = _bucket_start(datetime.now(UTC), window_seconds)
+    return (
+        await db.scalar(
+            select(RateLimitBucket.request_count).where(
+                RateLimitBucket.bucket_key == key, RateLimitBucket.window_start == start
+            )
+        )
+        or 0
+    )
+
+
+def seconds_left(window_seconds: int = 60) -> int:
+    return window_seconds - (int(datetime.now(UTC).timestamp()) % window_seconds)
+
+
 def rate_limit(
     limit: int,
     window_seconds: int = 60,
@@ -51,7 +90,8 @@ def rate_limit(
     async def dependency(
         request: Request, db: Annotated[AsyncSession, Depends(get_db)]
     ) -> None:
-        if not settings.RATE_LIMIT_ENABLED:
+        # The public API has its own per-account limits (app/services/api_keys.py).
+        if not settings.RATE_LIMIT_ENABLED or request.url.path.startswith("/v1/"):
             return
 
         client_ip = request.client.host if request.client else "unknown"
@@ -62,34 +102,15 @@ def rate_limit(
             else f"ip:{client_ip}"
         )
         bucket_key = f"{key_prefix}:{identity}"
-        now = datetime.now(UTC)
-        window_start = _bucket_start(now, window_seconds)
-
-        # Atomic increment: Postgres serializes concurrent ON CONFLICT DO
-        # UPDATE on the same row, so this is race-free without app-level locking.
-        stmt = (
-            pg_insert(RateLimitBucket)
-            .values(bucket_key=bucket_key, window_start=window_start, request_count=1)
-            .on_conflict_do_update(
-                index_elements=[
-                    RateLimitBucket.bucket_key,
-                    RateLimitBucket.window_start,
-                ],
-                set_={"request_count": RateLimitBucket.request_count + 1},
-            )
-            .returning(RateLimitBucket.request_count)
-        )
         try:
-            result = await db.execute(stmt)
+            count = await hit_bucket(db, bucket_key, window_seconds)
             await db.commit()
-            count = result.scalar_one()
 
             if count > limit:
-                retry_after = window_seconds - (int(now.timestamp()) % window_seconds)
                 raise HTTPException(
                     status_code=429,
                     detail="Rate limit exceeded. Try again later.",
-                    headers={"Retry-After": str(retry_after)},
+                    headers={"Retry-After": str(seconds_left(window_seconds))},
                 )
         except HTTPException:
             raise

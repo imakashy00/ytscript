@@ -35,8 +35,13 @@ shell: ## Bash shell inside the app container
 	$(RUN) app bash
 
 # ---- tests -------------------------------------------------------------------
+TEST_DB := starter_test
+
 test: ## Python tests (pass args with a="-k name")
-	$(RUN) --no-deps app pytest -q $(a)
+	@$(COMPOSE) up -d --wait db
+	@$(COMPOSE) exec -T db psql -U postgres -tAc "SELECT 1 FROM pg_database WHERE datname='$(TEST_DB)'" | grep -q 1 \
+		|| $(COMPOSE) exec -T db createdb -U postgres $(TEST_DB)
+	$(RUN) -e TEST_DATABASE_URL=postgresql+asyncpg://postgres:postgres@db:5432/$(TEST_DB) app pytest -q $(a)
 
 # ---- database (see ALEMBIC_CHEATSHEET.md) -----------------------------------
 migrate: ## Apply all migrations (alembic upgrade head)

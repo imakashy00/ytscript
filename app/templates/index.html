@@ -1,10 +1,10 @@
 {% extends 'base.html' %}
-{# Landing page. All copy is placeholder: search for "Replace" comments. #}
-{% block title %}{{ app_name }}: Your product tagline goes here{% endblock %}
+{% block title %}{{ app_name }}: YouTube transcript API{% endblock %}
+{% block description %}Send a YouTube URL and a language, get the transcript as JSON. {{ free_plan.credits }} free credits, no card required.{% endblock %}
 {% block meta %}
 <link rel="canonical" href="{{ base_url }}/" />
 <meta property="og:title" content="{{ app_name }}" />
-<meta property="og:description" content="{{ app_name }}: the fastest way to get your work done." />
+<meta property="og:description" content="Send a YouTube URL and a language, get the transcript as JSON." />
 <meta property="og:url" content="{{ base_url }}/" />
 <meta property="og:type" content="website" />
 {% endblock %}
@@ -18,16 +18,14 @@
             {% if signin_error %}
             <p class="alert alert-red mb-8" role="alert">Sign-in didn't complete. Please try again.</p>
             {% endif %}
-            <span class="badge badge-brand">{{ trial_days }}-day free trial · No card required</span>
-            {# Replace: your headline #}
-            <h1 class="mt-6 text-4xl md:text-6xl font-bold tracking-tight">Ship your idea faster than ever</h1>
-            {# Replace: one sentence on the value you deliver #}
+            <span class="badge badge-brand">{{ free_plan.credits }} free transcripts · No card required</span>
+            <h1 class="mt-6 text-4xl md:text-6xl font-bold tracking-tight">YouTube transcripts with one API call</h1>
             <p class="mt-6 text-lg text-gray-600 leading-relaxed">
-                {{ app_name }} helps you do the important thing in minutes instead of hours. Sign in with Google and get started right away.
+                Send a video URL and a language. Get the full text and timestamped segments back as JSON, in the same response.
             </p>
             <div class="mt-10 flex flex-col sm:flex-row gap-3 justify-center items-center">
-                {% with label='Get started with Google', button_class='btn-primary btn-lg' %}{% include 'partials/signin_button.html' %}{% endwith %}
-                <a class="btn btn-lg" href="#how-it-works">See how it works</a>
+                {% with label='Get your API key', button_class='btn-primary btn-lg' %}{% include 'partials/signin_button.html' %}{% endwith %}
+                <a class="btn btn-lg" href="/api-docs">Read the docs</a>
             </div>
         </div>
     </section>
@@ -37,16 +35,15 @@
         <div class="container">
             <div class="section-head">
                 <p class="eyebrow">Features</p>
-                <h2 class="mt-3 text-3xl md:text-4xl font-bold tracking-tight">Everything you need, nothing you don't</h2>
-                <p class="mt-4 text-gray-600">Replace these with the three to six things your product does best.</p>
+                <h2 class="mt-3 text-3xl md:text-4xl font-bold tracking-tight">A small API that does one thing</h2>
             </div>
             <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                 {% set features = [
-                    ('Fast', 'Get results in seconds. No setup, no learning curve.', 'M13 2 3 14h9l-1 8 10-12h-9l1-8z'),
-                    ('Secure', 'Google sign-in, encrypted connections and strict data isolation.', 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'),
-                    ('Simple pricing', 'One plan with every feature. Pay monthly or save with yearly.', 'M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6'),
-                    ('Works everywhere', 'Fully responsive. Use it on your laptop, tablet or phone.', 'M4 5h16v11H4zM2 20h20'),
-                    ('Reliable', 'Built on proven infrastructure with automatic backups.', 'M22 12h-4l-3 9L9 3l-3 9H2'),
+                    ('One request', 'The transcript comes back in the response. No job IDs, no polling, no webhooks.', 'M13 2 3 14h9l-1 8 10-12h-9l1-8z'),
+                    ('Failures are free', 'You only pay for transcripts you receive. No captions, no charge.', 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'),
+                    ('Simple pricing', 'One credit is one transcript, whether the video is one minute or four hours long.', 'M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6'),
+                    ('Text and timestamps', 'Every reply has the plain text and the segments with start time and duration.', 'M4 5h16v11H4zM2 20h20'),
+                    ('Any caption language', 'Ask for a language. If the video does not have it, the error lists the ones it has.', 'M22 12h-4l-3 9L9 3l-3 9H2'),
                     ('Real support', 'Questions? Email us and a human will answer.', 'M4 4h16v12H5.2L4 17.2zM8 9h8M8 12h5'),
                 ] %}
                 {% for title, text, path in features %}
@@ -69,9 +66,9 @@
             </div>
             <ol class="grid grid-cols-1 md:grid-cols-3 gap-8">
                 {% for title, text in [
-                    ('Sign in with Google', 'One click. No passwords to remember, no forms to fill in.'),
-                    ('Do the thing', 'Replace this with the core action your users take.'),
-                    ('Get the result', 'Replace this with the outcome your users care about.'),
+                    ('Sign in with Google', 'You start with ' ~ free_plan.credits ~ ' free credits. No card needed.'),
+                    ('Create an API key', 'Name it, copy it, and keep it secret.'),
+                    ('Send a video URL', 'POST the URL and a language, and read the transcript from the reply.'),
                 ] %}
                 <li class="space-y-3">
                     <span class="step-number">{{ loop.index }}</span>
@@ -88,29 +85,24 @@
         <div class="container">
             <div class="section-head">
                 <p class="eyebrow">Pricing</p>
-                <h2 class="mt-3 text-3xl md:text-4xl font-bold tracking-tight">One plan. Every feature.</h2>
-                <p class="mt-4 text-gray-600">Start with a {{ trial_days }}-day free trial. No card required. Prices exclude applicable taxes, shown at checkout.</p>
+                <h2 class="mt-3 text-3xl md:text-4xl font-bold tracking-tight">Pay for transcripts, nothing else</h2>
+                <p class="mt-4 text-gray-600">One credit is one transcript. Failed requests are free. Prices exclude applicable taxes, shown at checkout.</p>
             </div>
-            {% set plan_features = ['Every feature included', 'Unlimited projects', 'Priority email support', 'Cancel anytime'] %}
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-4xl mx-auto">
-                {% for interval, price, period, note, featured in [
-                    ('Monthly', price_monthly, '/month', 'Billed monthly', false),
-                    ('Yearly', price_yearly, '/year', 'Billed yearly · best value', true),
-                ] %}
+            {% set check %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5 10 17 19 7" /></svg>{% endset %}
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                {% for plan in [free_plan] + paid_plans|list %}
+                {% set featured = plan.key == 'pro' %}
                 <div class="card card-body price-card flex flex-col" data-featured="{{ featured|lower }}">
-                    <div class="flex items-center justify-between">
-                        <h3 class="text-lg font-semibold">{{ plan_name }} · {{ interval }}</h3>
-                        {% if featured %}<span class="badge badge-brand">Save more</span>{% endif %}
-                    </div>
-                    <p class="mt-4"><span class="price">{{ price }}</span><span class="text-gray-500">{{ period }}</span></p>
-                    <p class="text-sm text-gray-500">{{ note }}</p>
+                    <h3 class="text-lg font-semibold">{{ plan.name }}</h3>
+                    <p class="mt-4"><span class="price">${{ plan.monthly_price }}</span>{% if plan.monthly_price %}<span class="text-gray-500">/month</span>{% endif %}</p>
+                    <p class="text-sm text-gray-500">{% if plan.yearly_price %}or ${{ plan.yearly_price }}/year{% else %}No card required{% endif %}</p>
                     <ul class="check-list mt-6 space-y-3 flex-1">
-                        {% for item in plan_features %}
-                        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5 10 17 19 7" /></svg>{{ item }}</li>
-                        {% endfor %}
+                        <li>{{ check }}{{ '{:,}'.format(plan.credits) }} credits {{ 'a month' if plan.monthly_price else 'once' }}</li>
+                        <li>{{ check }}{{ plan.per_minute }} requests a minute</li>
+                        <li>{{ check }}All caption languages</li>
                     </ul>
                     <div class="mt-8">
-                        {% with label='Start free trial', button_class=('btn-primary' if featured else '') ~ ' btn-block', form_class='w-full' %}{% include 'partials/signin_button.html' %}{% endwith %}
+                        {% with label='Get started', button_class=('btn-primary' if featured else '') ~ ' btn-block', form_class='w-full' %}{% include 'partials/signin_button.html' %}{% endwith %}
                     </div>
                 </div>
                 {% endfor %}
@@ -127,9 +119,12 @@
             </div>
             <div class="faq">
                 {% for question, answer in [
-                    ('How does the free trial work?', 'Sign in with Google and you get full access for ' ~ trial_days ~ ' days. No card is required, and you are never charged automatically when the trial ends.'),
-                    ('Can I switch between monthly and yearly?', 'Yes. You can change your billing interval at any time from your account page. The difference is prorated.'),
-                    ('Can I cancel anytime?', 'Yes. Cancel from your account page in two clicks. You keep access until the end of the period you paid for.'),
+                    ('What is a credit?', 'One successful transcript. Requests that fail, for example because a video has no captions, cost nothing. Asking for the same video again uses another credit.'),
+                    ('What do I get for free?', free_plan.credits ~ ' credits when you sign up, once. No card is required.'),
+                    ('Do unused credits roll over?', 'No. Paid credits reset every month, on yearly plans too.'),
+                    ('Which videos work?', 'Public videos that have captions, written by people or created automatically by YouTube. Private and age-restricted videos do not work.'),
+                    ('Can I change plans?', 'Yes, from your account page. Upgrades start immediately and you pay the difference for the rest of the period.'),
+                    ('Can I cancel anytime?', 'Yes. Cancel from your account page. You keep your plan until the end of the period you paid for.'),
                     ('Who handles payments?', 'Payments are processed by Paddle, our merchant of record, which also handles invoices and sales tax/VAT.'),
                     ('What happens to my data if I cancel?', 'Your account stays in place, so you can come back anytime. You can ask us to delete your account and data by emailing ' ~ support_email ~ '.'),
                     ('How do I contact support?', 'Email ' ~ support_email ~ ' and we will get back to you, usually within one business day.'),
@@ -147,7 +142,7 @@
     <section class="section section-alt">
         <div class="container max-w-2xl text-center">
             <h2 class="text-3xl md:text-4xl font-bold tracking-tight">Ready to get started?</h2>
-            <p class="mt-4 text-gray-600">Try {{ app_name }} free for {{ trial_days }} days. No card required.</p>
+            <p class="mt-4 text-gray-600">Your first {{ free_plan.credits }} transcripts are free. No card required.</p>
             <div class="mt-8 flex justify-center">
                 {% with label='Get started with Google', button_class='btn-primary btn-lg' %}{% include 'partials/signin_button.html' %}{% endwith %}
             </div>

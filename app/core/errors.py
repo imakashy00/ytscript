@@ -20,6 +20,28 @@ class AppError(Exception):
         super().__init__(self.message)
 
 
+class ApiError(AppError):
+    """An error with a stable, documented code. Always JSON on /v1 routes."""
+
+    def __init__(
+        self,
+        status_code: int,
+        code: str,
+        message: str,
+        *,
+        headers: dict[str, str] | None = None,
+        **extra,
+    ):
+        super().__init__(message)
+        self.status_code = status_code
+        self.code = code
+        self.headers = headers
+        self.extra = extra
+
+    def body(self) -> dict:
+        return {"error": {"code": self.code, "message": self.message, **self.extra}}
+
+
 class NotFoundError(AppError):
     status_code = status.HTTP_404_NOT_FOUND
     default_message = "That item could not be found."

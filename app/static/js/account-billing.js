@@ -1,5 +1,5 @@
 // Account page: Paddle checkout + subscription actions (pause, resume,
-// cancel, undo cancel, switch monthly <-> yearly).
+// cancel, undo cancel, upgrade, downgrade).
 // State is only ever changed by the server; the page reloads to show it.
 (() => {
   "use strict";
@@ -89,7 +89,7 @@
   }
 
   const confirmations = {
-    pause: ["Pause subscription?", "Pausing takes effect immediately and removes access until you resume. Your data is not deleted.", "Pause", "dark"],
+    pause: ["Pause subscription?", "Pausing takes effect immediately. Until you resume, only unused Free credits are available.", "Pause", "dark"],
     resume: [
       "Resume subscription?",
       "Resuming starts a new billing period, and your saved payment method may be charged immediately (plus applicable taxes).",
@@ -99,8 +99,8 @@
     cancel: [
       "Cancel subscription?",
       config.subscriptionStatus === "paused"
-        ? "Your paused subscription will be canceled immediately. Your data is not deleted."
-        : "Your subscription will end at the end of the current billing period. You keep access until then.",
+        ? "Your paused subscription will be canceled immediately."
+        : "Your subscription will end at the end of the current billing period. You keep your credits until then.",
       "Cancel subscription",
       "danger",
     ],
@@ -137,7 +137,7 @@
     }
   }
 
-  async function changePlan(plan) {
+  async function changePlan(plan, label) {
     setBusy(true);
     announce("Calculating the price difference…");
     let preview;
@@ -150,11 +150,14 @@
     }
     setBusy(false);
     announce("");
-    const description =
-      preview.action === "charge"
-        ? `You'll be charged ${preview.amount_display} now for the prorated difference, then billed ${plan}.`
-        : `You'll receive a credit of ${preview.amount_display}, then be billed ${plan}.`;
-    const ok = await window.confirmDialog({ title: `Switch to ${plan} billing?`, description, confirmLabel: "Switch plan" });
+    const extraCredits = "This month's extra credits are added in proportion to the time left.";
+    const description = {
+      none: "The smaller credit limit applies right away, with no refund for the current period. You pay the lower price from your next renewal.",
+      charge: `You'll be charged ${preview.amount_display} now for the rest of this period. ${extraCredits}`,
+      credit: `You'll receive a credit of ${preview.amount_display}. ${extraCredits}`,
+    }[preview.action];
+    const title = `${preview.kind === "upgrade" ? "Upgrade" : "Downgrade"} to ${label}?`;
+    const ok = await window.confirmDialog({ title, description, confirmLabel: "Change plan" });
     if (ok) await run("change-plan", "/billing/change-plan", { plan });
   }
 
@@ -162,7 +165,7 @@
     button.addEventListener("click", async () => {
       if (busy) return;
       if (button.dataset.buyPlan) return buy(button.dataset.buyPlan);
-      if (button.dataset.changePlan) return changePlan(button.dataset.changePlan);
+      if (button.dataset.changePlan) return changePlan(button.dataset.changePlan, button.dataset.planLabel);
       const action = button.dataset.billingAction;
       const [title, description, confirmLabel, tone] = confirmations[action];
       const ok = await window.confirmDialog({ title, description, confirmLabel, tone });

@@ -1,0 +1,114 @@
+{% extends '_legal_layout.html' %}
+{% block title %}API docs · {{ app_name }}{% endblock %}
+{% block description %}How to get YouTube transcripts with the {{ app_name }} API: authentication, requests, errors and limits.{% endblock %}
+{% block meta %}<link rel="canonical" href="{{ base_url }}/api-docs" />{% endblock %}
+{% block legal %}
+<h1>API docs</h1>
+<p>Send a YouTube URL and a language. The transcript comes back in the same response.</p>
+
+<h2>Authentication</h2>
+<p>Create an API key on your <a href="/">dashboard</a> and send it with every request. Keep it on your server: anyone who has it can spend your credits.</p>
+<pre><code>Authorization: Bearer yts_your_key</code></pre>
+
+<h2>Get a transcript</h2>
+<p><code>POST {{ base_url }}/v1/transcripts</code></p>
+<div class="table"><table>
+    <thead><tr><th>Field</th><th>Description</th></tr></thead>
+    <tbody>
+        <tr><td><code>url</code></td><td>Required. A YouTube video, Shorts, live or embed URL.</td></tr>
+        <tr><td><code>language</code></td><td>Optional language code such as <code>en</code>, <code>de</code> or <code>pt-BR</code>. Default: <code>en</code>.</td></tr>
+    </tbody>
+</table></div>
+<p>An exact language match is used first, then the same language from another region: <code>en</code> can return <code>en-US</code>. In both cases, captions written by people are preferred over automatic ones.</p>
+
+<h3>curl</h3>
+<pre><code>curl {{ base_url }}/v1/transcripts \
+  -H "Authorization: Bearer $YTSCRIPT_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"url": "https://www.youtube.com/watch?v=arj7oStGLkU", "language": "en"}'</code></pre>
+
+<h3>Python</h3>
+<pre><code>import os
+import requests
+
+response = requests.post(
+    "{{ base_url }}/v1/transcripts",
+    headers={"Authorization": f"Bearer {os.environ['YTSCRIPT_API_KEY']}"},
+    json={"url": "https://www.youtube.com/watch?v=arj7oStGLkU", "language": "en"},
+    timeout=60,
+)
+response.raise_for_status()
+print(response.json()["text"])</code></pre>
+
+<h3>JavaScript</h3>
+<pre><code>const response = await fetch("{{ base_url }}/v1/transcripts", {
+  method: "POST",
+  headers: {
+    Authorization: `Bearer ${process.env.YTSCRIPT_API_KEY}`,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({ url: "https://www.youtube.com/watch?v=arj7oStGLkU", language: "en" }),
+});
+const transcript = await response.json();
+if (!response.ok) throw new Error(transcript.error.message);
+console.log(transcript.text);</code></pre>
+
+<h3>Response</h3>
+<pre><code>{
+  "video_id": "arj7oStGLkU",
+  "language": "en",
+  "is_generated": false,
+  "cached": false,
+  "text": "The full transcript as plain text ...",
+  "segments": [
+    { "start": 12.4, "duration": 2.1, "text": "The full transcript" }
+  ],
+  "credits_remaining": 2999
+}</code></pre>
+<p>Times are in seconds. <code>is_generated</code> is true for automatic captions. <code>cached</code> is true when we already had the transcript; it costs the same. Stored transcripts can be up to 90 days old.</p>
+<p>A video we have not seen before is fetched while you wait, with retries if YouTube is slow. Set your client's timeout to 60 seconds.</p>
+
+<h2>Check your credits</h2>
+<p><code>GET {{ base_url }}/v1/usage</code></p>
+<pre><code>{
+  "plan": "starter",
+  "credits_used": 1,
+  "credits_limit": 3000,
+  "credits_remaining": 2999,
+  "resets_at": "2027-01-24T10:00:00Z"
+}</code></pre>
+
+<h2>Errors</h2>
+<p>Errors never use a credit. They all look like this:</p>
+<pre><code>{ "error": { "code": "CAPTIONS_UNAVAILABLE", "message": "This video has no captions." } }</code></pre>
+<div class="table"><table>
+    <thead><tr><th>Status</th><th>Code</th><th>Meaning</th></tr></thead>
+    <tbody>
+        <tr><td>401</td><td><code>INVALID_API_KEY</code></td><td>The key is missing, wrong or revoked.</td></tr>
+        <tr><td>402</td><td><code>OUT_OF_CREDITS</code></td><td>No credits left in this period.</td></tr>
+        <tr><td>404</td><td><code>CAPTIONS_UNAVAILABLE</code></td><td>The video has no captions.</td></tr>
+        <tr><td>404</td><td><code>LANGUAGE_NOT_AVAILABLE</code></td><td>No captions in this language. <code>error.available_languages</code> lists the others.</td></tr>
+        <tr><td>404</td><td><code>VIDEO_UNAVAILABLE</code></td><td>The video is private, deleted or not available.</td></tr>
+        <tr><td>404</td><td><code>VIDEO_RESTRICTED</code></td><td>The video is age-restricted.</td></tr>
+        <tr><td>422</td><td><code>INVALID_URL</code></td><td>Not a YouTube video URL.</td></tr>
+        <tr><td>422</td><td><code>INVALID_REQUEST</code></td><td>A field is missing or has the wrong format.</td></tr>
+        <tr><td>429</td><td><code>RATE_LIMITED</code></td><td>Too many requests. Wait for the seconds in <code>Retry-After</code>.</td></tr>
+        <tr><td>429</td><td><code>TOO_MANY_FAILED_LOOKUPS</code></td><td>Too many videos without usable captions this hour.</td></tr>
+        <tr><td>503</td><td><code>SOURCE_UNAVAILABLE</code></td><td>YouTube could not be reached. Try again after <code>Retry-After</code>.</td></tr>
+    </tbody>
+</table></div>
+
+<h2>Limits</h2>
+<div class="table"><table>
+    <thead><tr><th>Plan</th><th>Credits</th><th>Requests per minute</th><th>Failed lookups per hour</th></tr></thead>
+    <tbody>
+        {% for plan in [free_plan] + paid_plans|list %}
+        <tr><td>{{ plan.name }}</td><td>{{ '{:,}'.format(plan.credits) }} {{ 'a month' if plan.monthly_price else 'once' }}</td><td>{{ plan.per_minute }}</td><td>{{ plan.failed_per_hour }}</td></tr>
+        {% endfor %}
+    </tbody>
+</table></div>
+<p>Limits are per account and shared by all your keys.</p>
+
+<h2>Help</h2>
+<p>Email <a href="mailto:{{ support_email }}">{{ support_email }}</a>.</p>
+{% endblock %}

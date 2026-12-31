@@ -20,7 +20,7 @@ FROM ghcr.io/astral-sh/uv:0.11.11 AS uv
 # Stage 1: builder
 # ----------------------------------------------------------------------------
 # Same Python minor version as .python-version / requires-python.
-FROM python:3.13-slim AS builder
+FROM python:3.15-slim AS builder
 
 # Copy only the uv executable out of the uv image.
 COPY --from=uv /uv /usr/local/bin/uv
@@ -53,7 +53,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # ----------------------------------------------------------------------------
 # Stage 2: runtime
 # ----------------------------------------------------------------------------
-FROM python:3.13-slim AS runtime
+FROM python:3.15-slim AS runtime
 
 # Labels: `source` links the image to the GitHub repo, which lets the
 # workflow's short-lived GITHUB_TOKEN pull this private package during deploys.
